@@ -12,13 +12,12 @@ class ACNUnit;
 //  Enums
 // ============================================================
 
-/** GDD의 2-Phase 구조에 대응하는 턴 페이즈 */
+/** 매치 상태 (GDD v2.0: AGI 실시간, 별도 페이즈 없음) */
 UENUM(BlueprintType)
 enum class ECNTurnPhase : uint8
 {
 	None       UMETA(DisplayName = "None"),       // 매치 시작 전
-	MovePhase  UMETA(DisplayName = "MovePhase"),  // 이동 페이즈 (유닛 선택 → 이동 → 방향 → 패시브)
-	WavePhase  UMETA(DisplayName = "WavePhase"),  // 파동 페이즈 (스폰 → 조준 → 시뮬 → 반응)
+	Active     UMETA(DisplayName = "Active"),     // 매치 진행 중
 	MatchOver  UMETA(DisplayName = "MatchOver"),  // 매치 종료
 };
 
@@ -30,7 +29,6 @@ enum class ECNInputStep : uint8
 	SelectUnit       UMETA(DisplayName = "SelectUnit"),       // 유닛 선택
 	SelectMoveTarget UMETA(DisplayName = "SelectMoveTarget"), // 이동 목표 셀 선택
 	SelectFacing     UMETA(DisplayName = "SelectFacing"),     // 바라보는 방향 선택
-	WaveAim          UMETA(DisplayName = "WaveAim"),          // 파동 발사 각도 선택 (추후)
 };
 
 /** 매치 결과 */
@@ -124,7 +122,7 @@ struct FCNTurnState
 	{
 		TurnNumber = NewTurnNumber;
 		CurrentFaction = NewFaction;
-		CurrentPhase = ECNTurnPhase::MovePhase;
+		CurrentPhase = ECNTurnPhase::Active;
 		CurrentInputStep = ECNInputStep::SelectUnit;
 		SelectedUnit = nullptr;
 		MoveOutcome = FCNMoveOutcome();

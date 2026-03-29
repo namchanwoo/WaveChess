@@ -2,7 +2,6 @@
 
 #include "WaveChess/Board/ACNBoard.h"
 
-#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GLSMacroses.h"
@@ -15,13 +14,6 @@ ACNBoard::ACNBoard()
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	RootComponent = SceneRoot;
-
-	// 벽만 ISM 유지 (4 인스턴스, 개별 커스터마이징 불필요)
-	WallISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("WallISM"));
-	WallISM->SetupAttachment(RootComponent);
-	WallISM->NumCustomDataFloats = 0;
-	WallISM->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-	WallISM->SetCollisionResponseToAllChannels(ECR_Block);
 }
 
 void ACNBoard::BeginPlay()
@@ -37,7 +29,6 @@ void ACNBoard::BeginPlay()
 void ACNBoard::BuildBoard()
 {
 	InitializeCells();
-	InitializeWalls();
 
 	GLS_LOG(LogCNBoard, Display, TEXT("[ACNBoard] 보드 생성 완료 - %d행 %d열, 셀 %d개"),
 		BoardConfig.NumRows, BoardConfig.NumCols, Cells.Num());
@@ -277,64 +268,6 @@ void ACNBoard::InitializeCells()
 			Cells.Add(CellData);
 		}
 	}
-}
-
-void ACNBoard::InitializeWalls()
-{
-	if (!WallISM)
-	{
-		return;
-	}
-
-	WallISM->ClearInstances();
-
-	if (WallMesh)
-	{
-		WallISM->SetStaticMesh(WallMesh);
-	}
-	if (WallMaterial)
-	{
-		WallISM->SetMaterial(0, WallMaterial);
-	}
-
-	const FVector2D BoardExtent = BoardConfig.GetBoardExtent();
-	const float Margin = BoardConfig.WallMargin;
-	const float Thickness = BoardConfig.WallThickness;
-	const float Height = BoardConfig.WallHeight;
-	const float HalfThickness = Thickness * 0.5f;
-
-	const float HorizontalLength = BoardExtent.X + 2.0f * (Margin + Thickness);
-	const float VerticalLength = BoardExtent.Y + 2.0f * (Margin + Thickness);
-
-	const float CenterX = BoardExtent.X * 0.5f;
-	const float CenterY = BoardExtent.Y * 0.5f;
-
-	// South (Y-)
-	{
-		const FVector Pos(CenterX, -Margin - HalfThickness, Height * 0.5f);
-		const FVector Scale(HorizontalLength / 100.0f, Thickness / 100.0f, Height / 100.0f);
-		WallISM->AddInstance(FTransform(FRotator::ZeroRotator, Pos, Scale), false);
-	}
-	// North (Y+)
-	{
-		const FVector Pos(CenterX, BoardExtent.Y + Margin + HalfThickness, Height * 0.5f);
-		const FVector Scale(HorizontalLength / 100.0f, Thickness / 100.0f, Height / 100.0f);
-		WallISM->AddInstance(FTransform(FRotator::ZeroRotator, Pos, Scale), false);
-	}
-	// West (X-)
-	{
-		const FVector Pos(-Margin - HalfThickness, CenterY, Height * 0.5f);
-		const FVector Scale(Thickness / 100.0f, VerticalLength / 100.0f, Height / 100.0f);
-		WallISM->AddInstance(FTransform(FRotator::ZeroRotator, Pos, Scale), false);
-	}
-	// East (X+)
-	{
-		const FVector Pos(BoardExtent.X + Margin + HalfThickness, CenterY, Height * 0.5f);
-		const FVector Scale(Thickness / 100.0f, VerticalLength / 100.0f, Height / 100.0f);
-		WallISM->AddInstance(FTransform(FRotator::ZeroRotator, Pos, Scale), false);
-	}
-
-	WallISM->MarkRenderStateDirty();
 }
 
 void ACNBoard::ApplyHighlight(FCNCellData& Cell)

@@ -141,18 +141,6 @@ struct FCNBoardConfig
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CN|Config")
 	FVector2D CellOffset = FVector2D::ZeroVector;
 
-	/** 보드-벽 사이 간격 (cm) */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CN|Config", meta = (ClampMin = "0.0"))
-	float WallMargin = 20.0f;
-
-	/** 벽 두께 (cm) */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CN|Config", meta = (ClampMin = "1.0"))
-	float WallThickness = 10.0f;
-
-	/** 벽 높이 (cm) */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CN|Config", meta = (ClampMin = "1.0"))
-	float WallHeight = 50.0f;
-
 	/** 전체 셀 수 */
 	FORCEINLINE int32 GetTotalCells() const { return NumRows * NumCols; }
 

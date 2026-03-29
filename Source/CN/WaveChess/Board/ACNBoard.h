@@ -7,14 +7,12 @@
 #include "WaveChess/Board/CNBoardTypes.h"
 #include "ACNBoard.generated.h"
 
-class UInstancedStaticMeshComponent;
 class USceneComponent;
 class UStaticMeshComponent;
 
 /**
  * 6행 3열 웨이브 체스 보드
  * 타일: 셀당 개별 StaticMeshComponent + DynamicMaterialInstance
- * 벽: ISM (4 인스턴스, 커스터마이징 불필요)
  */
 UCLASS()
 class CN_API ACNBoard : public AActor
@@ -125,9 +123,6 @@ public:
 	/** 보드 설정 반환 */
 	FORCEINLINE const FCNBoardConfig& GetBoardConfig() const { return BoardConfig; }
 
-	/** 벽 ISM 반환 */
-	FORCEINLINE UInstancedStaticMeshComponent* GetWallISM() const { return WallISM; }
-
 private:
 	/*--------------------------------------------
 		Internal Logic
@@ -135,9 +130,6 @@ private:
 
 	/** 셀 배열 초기화 + 셀별 StaticMeshComponent 생성 */
 	void InitializeCells();
-
-	/** 외곽 벽 ISM 인스턴스 생성 (4면) */
-	void InitializeWalls();
 
 	/** 하이라이트 타입 → 머티리얼 색상으로 변환하여 적용 */
 	void ApplyHighlight(FCNCellData& Cell);
@@ -165,14 +157,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "CN|Visual")
 	TObjectPtr<UMaterialInterface> TileMaterial;
 
-	/** 벽 메시 */
-	UPROPERTY(EditAnywhere, Category = "CN|Visual")
-	TObjectPtr<UStaticMesh> WallMesh;
-
-	/** 벽 머티리얼 */
-	UPROPERTY(EditAnywhere, Category = "CN|Visual")
-	TObjectPtr<UMaterialInterface> WallMaterial;
-
 	/** 하이라이트 색상 — None (기본 타일 색) */
 	UPROPERTY(EditAnywhere, Category = "CN|Visual|Highlight")
 	FLinearColor HighlightColor_None = FLinearColor(0.15f, 0.15f, 0.15f, 1.0f);
@@ -197,10 +181,6 @@ private:
 	/** 루트 씬 컴포넌트 */
 	UPROPERTY(VisibleAnywhere, Category = "CN|Debug")
 	TObjectPtr<USceneComponent> SceneRoot;
-
-	/** 벽 ISM (4 인스턴스) */
-	UPROPERTY(VisibleAnywhere, Category = "CN|Debug")
-	TObjectPtr<UInstancedStaticMeshComponent> WallISM;
 
 	/*--------------------------------------------
 		Runtime State

@@ -2,6 +2,7 @@
 
 #include "WaveChess/Unit/ACNUnit.h"
 
+#include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "WaveChess/GAS/UCNAbilitySystemComponent.h"
@@ -23,6 +24,13 @@ ACNUnit::ACNUnit()
 
 	SkeletalMeshComp = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SkeletalMeshComp"));
 	SkeletalMeshComp->SetupAttachment(RootComponent);
+
+	PongHitBox = CreateDefaultSubobject<UBoxComponent>(TEXT("PongHitBox"));
+	PongHitBox->SetupAttachment(RootComponent);
+	PongHitBox->SetBoxExtent(FVector(30.0f, 30.0f, 50.0f));
+	PongHitBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	PongHitBox->SetCollisionResponseToAllChannels(ECR_Ignore);
+	PongHitBox->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
 
 	AbilitySystemComp = CreateDefaultSubobject<UCNAbilitySystemComponent>(TEXT("AbilitySystemComp"));
 }

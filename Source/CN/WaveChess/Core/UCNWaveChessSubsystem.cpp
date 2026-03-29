@@ -7,7 +7,11 @@
 #include "WaveChess/Board/ACNBoard.h"
 #include "WaveChess/Core/CNGameplayTags.h"
 #include "WaveChess/Turn/UCNTurnManager.h"
-#include "WaveChess/Wave/UCNWaveReactionQueue.h"
+#include "WaveChess/Wave/ACNPongActor.h"
+#include "WaveChess/Core/UCNWaveChessSettings.h"
+#include "WaveChess/Core/ACNHUD.h"
+#include "WaveChess/UI/UCNUW_WaveChessHUD.h"
+#include "GameFramework/PlayerController.h"
 #include "GLSMacroses.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCNWaveChess, Log, All);
@@ -24,24 +28,12 @@ void UCNWaveChessSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	TurnManager = NewObject<UCNTurnManager>(this);
 	TurnManager->Initialize(this);
 
-	// WaveReactionQueue 생성
-	WaveReactionQueue = NewObject<UCNWaveReactionQueue>(this);
-
-	// 반응 큐 완료 → TurnManager에 통지
-	WaveReactionQueue->OnQueueProcessingComplete.AddDynamic(TurnManager, &UCNTurnManager::OnReactionQueueComplete);
-
-	GLS_LOG(LogCNWaveChess, Display, TEXT("[UCNWaveChessSubsystem] Initialize 완료 — TurnManager + WaveReactionQueue 생성"));
+	GLS_LOG(LogCNWaveChess, Display, TEXT("[UCNWaveChessSubsystem] Initialize 완료 — TurnManager 생성"));
 }
 
 void UCNWaveChessSubsystem::Deinitialize()
 {
-	if (WaveReactionQueue && TurnManager)
-	{
-		WaveReactionQueue->OnQueueProcessingComplete.RemoveDynamic(TurnManager, &UCNTurnManager::OnReactionQueueComplete);
-	}
-
 	TurnManager = nullptr;
-	WaveReactionQueue = nullptr;
 
 	Super::Deinitialize();
 }
@@ -53,6 +45,48 @@ void UCNWaveChessSubsystem::Deinitialize()
 void UCNWaveChessSubsystem::SetBoard(ACNBoard* Board)
 {
 	CachedBoard = Board;
+
+	// 보드 설정 시 퐁 액터 스폰 (Settings에서 BP 클래스 참조)
+	if (Board && !PongActor)
+	{
+		UWorld* World = GetWorld();
+		if (!World)
+		{
+			return;
+		}
+
+		const UCNWaveChessSettings* Settings = UCNWaveChessSettings::Get();
+		TSubclassOf<ACNPongActor> PongClass = nullptr;
+
+		if (Settings && !Settings->PongActorClass.IsNull())
+		{
+			PongClass = Settings->PongActorClass.LoadSynchronous();
+		}
+
+		// Settings에 클래스 미설정 시 C++ 기본 클래스로 폴백
+		if (!PongClass)
+		{
+			PongClass = ACNPongActor::StaticClass();
+			GLS_LOG(LogCNWaveChess, Warning, TEXT("[UCNWaveChessSubsystem] PongActorClass 미설정 — 기본 ACNPongActor 사용"));
+		}
+
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		PongActor = World->SpawnActor<ACNPongActor>(PongClass, SpawnParams);
+	}
+
+	// HUD 바인딩 (위젯이 이미 생성된 경우)
+	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	{
+		if (ACNHUD* HUD = Cast<ACNHUD>(PC->GetHUD()))
+		{
+			if (UCNUW_WaveChessHUD* HUDWidget = HUD->GetHUDWidget())
+			{
+				HUDWidget->BindToTurnManager(TurnManager);
+				HUDWidget->BindToPongActor(PongActor);
+			}
+		}
+	}
 }
 
 ACNBoard* UCNWaveChessSubsystem::GetBoard() const
@@ -69,9 +103,9 @@ UCNTurnManager* UCNWaveChessSubsystem::GetTurnManager() const
 	return TurnManager;
 }
 
-UCNWaveReactionQueue* UCNWaveChessSubsystem::GetWaveReactionQueue() const
+ACNPongActor* UCNWaveChessSubsystem::GetPongActor() const
 {
-	return WaveReactionQueue;
+	return PongActor;
 }
 
 /*--------------------------------------------

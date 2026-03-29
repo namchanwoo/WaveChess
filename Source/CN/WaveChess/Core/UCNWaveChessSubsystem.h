@@ -10,8 +10,8 @@
 
 class ACNUnit;
 class ACNBoard;
+class ACNPongActor;
 class UCNTurnManager;
-class UCNWaveReactionQueue;
 class UGameplayEffect;
 
 /** 보드 셀 입력 브로드캐스트 (PlayerController → AbilityTask/TurnManager) */
@@ -19,7 +19,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FCNBoardCellBroadcast, const FCNGridCoord&);
 
 /**
  * Wave Chess 전투 규칙의 통합 API
- * 유닛 스폰/추적/쿼리, TurnManager/WaveReactionQueue 소유, 보드 입력 중계
+ * 유닛 스폰/추적/쿼리, TurnManager 소유, 보드 입력 중계
  */
 UCLASS()
 class CN_API UCNWaveChessSubsystem : public UWorldSubsystem
@@ -32,7 +32,7 @@ public:
 	--------------------------------------------*/
 
 	//~ Begin UWorldSubsystem Interface
-	/** TurnManager, WaveReactionQueue 생성 + 초기화 */
+	/** TurnManager 생성 + 초기화 */
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	//~ End UWorldSubsystem Interface
@@ -57,9 +57,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
 	UCNTurnManager* GetTurnManager() const;
 
-	/** 파동 반응 큐 */
+	/** 퐁 구체 액터 */
 	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
-	UCNWaveReactionQueue* GetWaveReactionQueue() const;
+	ACNPongActor* GetPongActor() const;
 
 	/*--------------------------------------------
 		Public API - Board Input Broadcast
@@ -126,9 +126,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<UCNTurnManager> TurnManager;
 
-	/** 파동 반응 큐 (소유) */
+	/** 퐁 구체 액터 (소유) */
 	UPROPERTY()
-	TObjectPtr<UCNWaveReactionQueue> WaveReactionQueue;
+	TObjectPtr<ACNPongActor> PongActor;
 
 	/*--------------------------------------------
 		Runtime State

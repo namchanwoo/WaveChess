@@ -6,8 +6,8 @@
 #include "WaveChess/Core/CNGameplayTags.h"
 #include "WaveChess/Unit/ACNUnit.h"
 #include "WaveChess/Board/ACNBoard.h"
-#include "WaveChess/Wave/UCNWaveReactionQueue.h"
 #include "WaveChess/GAS/Abilities/UCNGameplayAbility_MoveAction.h"
+#include "WaveChess/Wave/ACNPongActor.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "GLSMacroses.h"
@@ -45,6 +45,12 @@ void UCNTurnManager::StartMatch(int32 InTurnLimit)
 
 	GLS_LOG(LogCNTurnManager, Display, TEXT("[UCNTurnManager] 매치 시작 — 턴 제한: %d"), InTurnLimit);
 	OnMatchStarted.Broadcast();
+
+	// 퐁 구체 이동 시작
+	if (ACNPongActor* Pong = OwnerSubsystem->GetPongActor())
+	{
+		Pong->StartMoving(OwnerSubsystem->GetBoard());
+	}
 
 	BeginTurn();
 }
@@ -104,17 +110,6 @@ bool UCNTurnManager::ConfirmUnitSelection(ACNUnit* Unit)
 	EventData.Instigator = Unit;
 	ASC->HandleGameplayEvent(TAG_CN_Event_MoveAction, &EventData);
 
-	return true;
-}
-
-bool UCNTurnManager::ConfirmWaveFire()
-{
-	if (TurnState.CurrentInputStep != ECNInputStep::WaveAim)
-	{
-		return false;
-	}
-
-	// 추후 파동 시스템 연동
 	return true;
 }
 
@@ -213,7 +208,7 @@ void UCNTurnManager::BeginTurn()
 	GLS_LOG(LogCNTurnManager, Display, TEXT("[UCNTurnManager] 턴 %d 시작 — 진영: %s"),
 		NewTurnNumber, *NewFaction.ToString());
 
-	SetPhase(ECNTurnPhase::MovePhase);
+	SetPhase(ECNTurnPhase::Active);
 	SetInputStep(ECNInputStep::SelectUnit);
 	OnTurnStarted.Broadcast(NewFaction, NewTurnNumber);
 }
@@ -266,25 +261,6 @@ FGameplayTag UCNTurnManager::GetOpponentFaction() const
 	return TAG_CN_Faction_Ally;
 }
 
-void UCNTurnManager::AdvanceThroughWaveStubs()
-{
-	SetPhase(ECNTurnPhase::WavePhase);
-	SetInputStep(ECNInputStep::None);
-
-	// 파동 시스템 미구현 — 빈 반응 큐로 즉시 처리
-	UCNWaveReactionQueue* Queue = OwnerSubsystem->GetWaveReactionQueue();
-	if (Queue)
-	{
-		Queue->SetCurrentTurnFaction(TurnState.CurrentFaction);
-		Queue->ProcessQueue(); // 빈 큐 → 즉시 OnQueueProcessingComplete
-	}
-	else
-	{
-		// 반응 큐 없으면 직접 턴 종료
-		EndTurn();
-	}
-}
-
 void UCNTurnManager::HandleBoardCellClicked(const FCNGridCoord& Coord)
 {
 	// SelectUnit 단계에서만 처리 (GA 활성 중에는 AbilityTask가 처리)
@@ -326,11 +302,6 @@ void UCNTurnManager::OnMoveActionComplete(FCNMoveOutcome Outcome)
 		return;
 	}
 
-	// 파동 페이즈로 전환 (현재 스텁)
-	AdvanceThroughWaveStubs();
-}
-
-void UCNTurnManager::OnReactionQueueComplete()
-{
+	// 퐁 구체 메커니즘은 히트 시 실시간 즉시 발동 (ACNPongActor 처리)
 	EndTurn();
 }

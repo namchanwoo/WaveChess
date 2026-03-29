@@ -3,8 +3,6 @@
 #include "WaveChess/Core/ACNHUD.h"
 
 #include "WaveChess/UI/UCNUW_WaveChessHUD.h"
-#include "WaveChess/Core/UCNWaveChessSubsystem.h"
-#include "WaveChess/Turn/UCNTurnManager.h"
 #include "GLSMacroses.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCNHUD, Log, All);
@@ -33,13 +31,5 @@ void ACNHUD::BeginPlay()
 	if (HUDWidget)
 	{
 		HUDWidget->AddToViewport(0);
-
-		if (UWorld* World = GetWorld())
-		{
-			if (UCNWaveChessSubsystem* Subsystem = World->GetSubsystem<UCNWaveChessSubsystem>())
-			{
-				HUDWidget->BindToTurnManager(Subsystem->GetTurnManager());
-			}
-		}
 	}
 }

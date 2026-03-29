@@ -116,13 +116,9 @@ void UCNUW_TurnFlow::RefreshAll()
 	{
 		switch (State.CurrentPhase)
 		{
-		case ECNTurnPhase::MovePhase:
-			Txt_Phase->SetText(FText::FromString(TEXT("MOVE PHASE")));
+		case ECNTurnPhase::Active:
+			Txt_Phase->SetText(FText::FromString(TEXT("ACTIVE")));
 			Txt_Phase->SetColorAndOpacity(FSlateColor(FLinearColor(0.3f, 1.f, 0.3f)));
-			break;
-		case ECNTurnPhase::WavePhase:
-			Txt_Phase->SetText(FText::FromString(TEXT("WAVE PHASE")));
-			Txt_Phase->SetColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.6f, 0.2f)));
 			break;
 		default:
 			Txt_Phase->SetText(FText::GetEmpty());
@@ -148,10 +144,6 @@ void UCNUW_TurnFlow::RefreshAll()
 		case ECNInputStep::SelectFacing:
 			StepStr = TEXT(">> Select Facing Direction");
 			StepColor = FLinearColor(0.2f, 1.f, 0.6f);
-			break;
-		case ECNInputStep::WaveAim:
-			StepStr = TEXT(">> Aim Wave");
-			StepColor = FLinearColor(1.f, 0.6f, 0.2f);
 			break;
 		case ECNInputStep::None:
 			StepStr = TEXT("(processing...)");

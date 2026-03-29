@@ -11,6 +11,7 @@
 #include "WaveChess/GAS/UCNAbilitySet.h"
 #include "ACNUnit.generated.h"
 
+class UBoxComponent;
 class USceneComponent;
 class USkeletalMeshComponent;
 class UCNAbilitySystemComponent;
@@ -151,6 +152,10 @@ private:
 	/** 스켈레탈 메시 */
 	UPROPERTY(VisibleAnywhere, Category = "CN|Visual", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<USkeletalMeshComponent> SkeletalMeshComp;
+
+	/** 퐁 구체 충돌 영역 (PongTrace Block) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CN|Visual", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UBoxComponent> PongHitBox;
 
 	/** 어빌리티 시스템 컴포넌트 */
 	UPROPERTY(VisibleAnywhere, Category = "CN|Debug")

@@ -26,6 +26,13 @@ public:
 	virtual void BeginPlay() override;
 	//~ End AActor Interface
 
+	/*--------------------------------------------
+		Public API
+	--------------------------------------------*/
+
+	/** HUD 위젯 반환 */
+	FORCEINLINE UCNUW_WaveChessHUD* GetHUDWidget() const { return HUDWidget; }
+
 protected:
 	/*--------------------------------------------
 		Configuration

@@ -10,7 +10,6 @@
 #include "UCNTurnManager.generated.h"
 
 class UCNWaveChessSubsystem;
-class UCNWaveReactionQueue;
 class ACNUnit;
 class ACNBoard;
 
@@ -50,10 +49,6 @@ public:
 	/** 유닛 선택 확인 (SelectUnit 단계) → MoveAction GA 활성화 */
 	UFUNCTION(BlueprintCallable, Category = "CN|Turn")
 	bool ConfirmUnitSelection(ACNUnit* Unit);
-
-	/** 파동 발사 확인 (WaveAim 단계, 추후 구현) */
-	UFUNCTION(BlueprintCallable, Category = "CN|Turn")
-	bool ConfirmWaveFire();
 
 	/*--------------------------------------------
 		Public API - Callbacks
@@ -117,9 +112,6 @@ private:
 	/** 반대 진영 태그 반환 */
 	FGameplayTag GetOpponentFaction() const;
 
-	/** 파동 미구현 시 WavePhase 자동 통과 */
-	void AdvanceThroughWaveStubs();
-
 	/** Subsystem 보드 클릭 수신 → SelectUnit 단계일 때 유닛 선택 처리 */
 	void HandleBoardCellClicked(const FCNGridCoord& Coord);
 
@@ -129,11 +121,6 @@ private:
 
 	/** OnBoardCellClicked 구독 핸들 */
 	FDelegateHandle BoardClickHandle;
-
-public:
-	/** 반응 큐 처리 완료 콜백 (Subsystem에서 AddDynamic 바인딩) */
-	UFUNCTION()
-	void OnReactionQueueComplete();
 
 private:
 
