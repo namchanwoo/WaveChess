@@ -2,11 +2,10 @@
 
 #include "WaveChess/Core/UCNWaveChessSubsystem.h"
 
+#include "AbilitySystemComponent.h"
 #include "WaveChess/Unit/ACNUnit.h"
 #include "WaveChess/Unit/CNUnitTypes.h"
-#include "WaveChess/Board/ACNBoard.h"
 #include "WaveChess/Core/CNGameplayTags.h"
-#include "WaveChess/Turn/UCNTurnManager.h"
 #include "WaveChess/Wave/ACNPongActor.h"
 #include "WaveChess/Core/UCNWaveChessSettings.h"
 #include "WaveChess/Core/ACNHUD.h"
@@ -23,84 +22,62 @@ DEFINE_LOG_CATEGORY_STATIC(LogCNWaveChess, Log, All);
 void UCNWaveChessSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-
-	// TurnManager 생성 + 초기화
-	TurnManager = NewObject<UCNTurnManager>(this);
-	TurnManager->Initialize(this);
-
-	GLS_LOG(LogCNWaveChess, Display, TEXT("[UCNWaveChessSubsystem] Initialize 완료 — TurnManager 생성"));
+	GLS_LOG(LogCNWaveChess, Display, TEXT("[UCNWaveChessSubsystem] Initialize 완료"));
 }
 
 void UCNWaveChessSubsystem::Deinitialize()
 {
-	TurnManager = nullptr;
-
 	Super::Deinitialize();
 }
 
 /*--------------------------------------------
-	Board
+	Match Flow
 --------------------------------------------*/
 
-void UCNWaveChessSubsystem::SetBoard(ACNBoard* Board)
+void UCNWaveChessSubsystem::StartMatch()
 {
-	CachedBoard = Board;
-
-	// 보드 설정 시 퐁 액터 스폰 (Settings에서 BP 클래스 참조)
-	if (Board && !PongActor)
+	if (PongActor)
 	{
-		UWorld* World = GetWorld();
-		if (!World)
-		{
-			return;
-		}
-
-		const UCNWaveChessSettings* Settings = UCNWaveChessSettings::Get();
-		TSubclassOf<ACNPongActor> PongClass = nullptr;
-
-		if (Settings && !Settings->PongActorClass.IsNull())
-		{
-			PongClass = Settings->PongActorClass.LoadSynchronous();
-		}
-
-		// Settings에 클래스 미설정 시 C++ 기본 클래스로 폴백
-		if (!PongClass)
-		{
-			PongClass = ACNPongActor::StaticClass();
-			GLS_LOG(LogCNWaveChess, Warning, TEXT("[UCNWaveChessSubsystem] PongActorClass 미설정 — 기본 ACNPongActor 사용"));
-		}
-
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		PongActor = World->SpawnActor<ACNPongActor>(PongClass, SpawnParams);
+		PongActor->StartMoving();
 	}
 
-	// HUD 바인딩 (위젯이 이미 생성된 경우)
-	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
-	{
-		if (ACNHUD* HUD = Cast<ACNHUD>(PC->GetHUD()))
-		{
-			if (UCNUW_WaveChessHUD* HUDWidget = HUD->GetHUDWidget())
-			{
-				HUDWidget->BindToTurnManager(TurnManager);
-				HUDWidget->BindToPongActor(PongActor);
-			}
-		}
-	}
-}
-
-ACNBoard* UCNWaveChessSubsystem::GetBoard() const
-{
-	return CachedBoard;
+	GLS_LOG(LogCNWaveChess, Display, TEXT("[UCNWaveChessSubsystem] StartMatch — 퐁 이동 개시"));
 }
 
 /*--------------------------------------------
-	Owned Systems
+	Pong
 --------------------------------------------*/
 
-UCNTurnManager* UCNWaveChessSubsystem::GetTurnManager() const
+void UCNWaveChessSubsystem::SpawnPongActor()
 {
-	return TurnManager;
+	if (PongActor)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const UCNWaveChessSettings* Settings = UCNWaveChessSettings::Get();
+	TSubclassOf<ACNPongActor> PongClass = nullptr;
+
+	if (Settings && !Settings->PongActorClass.IsNull())
+	{
+		PongClass = Settings->PongActorClass.LoadSynchronous();
+	}
+
+	if (!PongClass)
+	{
+		PongClass = ACNPongActor::StaticClass();
+		GLS_LOG(LogCNWaveChess, Warning, TEXT("[UCNWaveChessSubsystem] PongActorClass 미설정 — 기본 ACNPongActor 사용"));
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	PongActor = World->SpawnActor<ACNPongActor>(PongClass, SpawnParams);
 }
 
 ACNPongActor* UCNWaveChessSubsystem::GetPongActor() const
@@ -109,20 +86,43 @@ ACNPongActor* UCNWaveChessSubsystem::GetPongActor() const
 }
 
 /*--------------------------------------------
+	Unit Click (ATB)
+--------------------------------------------*/
+
+void UCNWaveChessSubsystem::HandleUnitClickForATB(ACNUnit* ClickedUnit)
+{
+	if (!ClickedUnit || !ClickedUnit->IsAlly())
+	{
+		return;
+	}
+
+	UAbilitySystemComponent* ASC = ClickedUnit->GetAbilitySystemComponent();
+	if (!ASC || !ASC->HasMatchingGameplayTag(TAG_CN_State_ActionReady))
+	{
+		return;
+	}
+
+	if (ClickedUnit->IsDead() || ClickedUnit->IsSliding())
+	{
+		return;
+	}
+
+	FGameplayEventData Payload;
+	Payload.EventTag = TAG_CN_Event_MoveAction;
+	Payload.Instigator = ClickedUnit;
+	Payload.Target = ClickedUnit;
+	ASC->HandleGameplayEvent(TAG_CN_Event_MoveAction, &Payload);
+}
+
+/*--------------------------------------------
 	Unit Management
 --------------------------------------------*/
 
-ACNUnit* UCNWaveChessSubsystem::SpawnUnit(TSubclassOf<ACNUnit> UnitClass, const FCNGridCoord& Coord, FGameplayTag FactionTag)
+ACNUnit* UCNWaveChessSubsystem::SpawnUnit(TSubclassOf<ACNUnit> UnitClass, FVector WorldPosition, FGameplayTag FactionTag)
 {
 	if (!UnitClass)
 	{
 		GLS_LOG(LogCNWaveChess, Error, TEXT("[UCNWaveChessSubsystem] SpawnUnit 실패 — UnitClass nullptr"));
-		return nullptr;
-	}
-
-	if (!CachedBoard)
-	{
-		GLS_LOG(LogCNWaveChess, Error, TEXT("[UCNWaveChessSubsystem] SpawnUnit 실패 — Board 미설정, SetBoard() 먼저 호출 필요"));
 		return nullptr;
 	}
 
@@ -133,7 +133,6 @@ ACNUnit* UCNWaveChessSubsystem::SpawnUnit(TSubclassOf<ACNUnit> UnitClass, const 
 		return nullptr;
 	}
 
-	// 스폰
 	FActorSpawnParameters SpawnParams;
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
@@ -144,19 +143,17 @@ ACNUnit* UCNWaveChessSubsystem::SpawnUnit(TSubclassOf<ACNUnit> UnitClass, const 
 		return nullptr;
 	}
 
-	// 방향 자동 결정: Ally→Up, Enemy→Down
-	const ECNFacingDir Facing = FactionTag.MatchesTagExact(TAG_CN_Faction_Ally) ? ECNFacingDir::Up : ECNFacingDir::Down;
-
-	// 보드 배치
-	NewUnit->PlaceOnBoard(CachedBoard, Coord, Facing);
+	// 월드 위치에 배치
+	NewUnit->PlaceAtPosition(WorldPosition);
 
 	// GAS 초기화
 	NewUnit->InitializeAbilities(FactionTag);
-	
+
 	// 목록 등록
 	ActiveUnits.Add(NewUnit);
 
-	GLS_LOG(LogCNWaveChess, Display, TEXT("[UCNWaveChessSubsystem] 유닛 스폰 — %s, 좌표 %s, 진영 %s"), *NewUnit->GetName(), *Coord.ToString(), *FactionTag.ToString());
+	GLS_LOG(LogCNWaveChess, Display, TEXT("[UCNWaveChessSubsystem] 유닛 스폰 — %s, 위치 %s, 진영 %s"),
+		*NewUnit->GetName(), *WorldPosition.ToString(), *FactionTag.ToString());
 
 	return NewUnit;
 }
@@ -205,7 +202,7 @@ void UCNWaveChessSubsystem::RemoveDeadUnits()
 		if (Unit && Unit->IsDead())
 		{
 			GLS_LOG(LogCNWaveChess, Display, TEXT("[UCNWaveChessSubsystem] Dead 유닛 제거 — %s"), *Unit->GetName());
-			Unit->RemoveFromBoard();
+			Unit->RemoveFromArena();
 			ActiveUnits.RemoveAt(i);
 		}
 	}

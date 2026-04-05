@@ -5,21 +5,15 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "GameplayTagContainer.h"
-#include "WaveChess/Board/CNBoardTypes.h"
 #include "UCNWaveChessSubsystem.generated.h"
 
 class ACNUnit;
-class ACNBoard;
 class ACNPongActor;
-class UCNTurnManager;
 class UGameplayEffect;
 
-/** 보드 셀 입력 브로드캐스트 (PlayerController → AbilityTask/TurnManager) */
-DECLARE_MULTICAST_DELEGATE_OneParam(FCNBoardCellBroadcast, const FCNGridCoord&);
-
 /**
- * Wave Chess 전투 규칙의 통합 API
- * 유닛 스폰/추적/쿼리, TurnManager 소유, 보드 입력 중계
+ * Wave Chess 전투 규칙의 통합 API (v3.0)
+ * 유닛 스폰/추적/쿼리, 퐁 구체 소유, 유닛 클릭 → 슬링샷 트리거
  */
 UCLASS()
 class CN_API UCNWaveChessSubsystem : public UWorldSubsystem
@@ -32,58 +26,44 @@ public:
 	--------------------------------------------*/
 
 	//~ Begin UWorldSubsystem Interface
-	/** TurnManager 생성 + 초기화 */
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	//~ End UWorldSubsystem Interface
 
 	/*--------------------------------------------
-		Public API - Board
+		Public API - Match Flow
 	--------------------------------------------*/
 
-	/** 현재 보드 설정 */
+	/** 매치 시작 — 퐁 구체 이동 개시 */
 	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
-	void SetBoard(ACNBoard* Board);
-
-	/** 현재 보드 조회 */
-	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
-	ACNBoard* GetBoard() const;
+	void StartMatch();
 
 	/*--------------------------------------------
-		Public API - Owned Systems
+		Public API - Pong
 	--------------------------------------------*/
 
-	/** 턴 매니저 */
+	/** 퐁 구체 액터 스폰 (매치 시작 전 호출) */
 	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
-	UCNTurnManager* GetTurnManager() const;
+	void SpawnPongActor();
 
 	/** 퐁 구체 액터 */
 	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
 	ACNPongActor* GetPongActor() const;
 
 	/*--------------------------------------------
-		Public API - Board Input Broadcast
+		Public API - Unit Click (ATB)
 	--------------------------------------------*/
 
-	/** 보드 셀 클릭 브로드캐스트 (PlayerController가 호출, AbilityTask/TurnManager가 수신) */
-	FCNBoardCellBroadcast OnBoardCellClicked;
-
-	/** 보드 셀 호버 진입 브로드캐스트 */
-	FCNBoardCellBroadcast OnBoardCellHovered;
-
-	/** 보드 셀 호버 이탈 브로드캐스트 */
-	FCNBoardCellBroadcast OnBoardCellUnhovered;
+	/** 유닛 클릭 → ActionReady 확인 → 슬링샷 GA 트리거 */
+	void HandleUnitClickForATB(ACNUnit* ClickedUnit);
 
 	/*--------------------------------------------
 		Public API - Unit Management
 	--------------------------------------------*/
 
-	/**
-	 * 유닛 스폰 + 보드 배치 + GAS 초기화
-	 * FacingDir은 FactionTag에 따라 자동 결정 (Ally→Up, Enemy→Down)
-	 */
+	/** 유닛 스폰 + 월드 위치 배치 + GAS 초기화 */
 	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
-	ACNUnit* SpawnUnit(TSubclassOf<ACNUnit> UnitClass, const FCNGridCoord& Coord, FGameplayTag FactionTag);
+	ACNUnit* SpawnUnit(TSubclassOf<ACNUnit> UnitClass, FVector WorldPosition, FGameplayTag FactionTag);
 
 	/** 진영별 유닛 조회 */
 	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
@@ -93,7 +73,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
 	const TArray<ACNUnit*>& GetAllUnits() const;
 
-	/** Dead 태그 유닛 일괄 보드 제거 + 목록에서 삭제 */
+	/** Dead 태그 유닛 일괄 제거 */
 	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
 	void RemoveDeadUnits();
 
@@ -105,11 +85,11 @@ public:
 		Public API - GE References
 	--------------------------------------------*/
 
-	/** 데미지 GE 클래스 (에디터/BP에서 GE_Damage 할당) */
+	/** 데미지 GE 클래스 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "CN|Config")
 	TSubclassOf<UGameplayEffect> DamageGEClass;
 
-	/** 힐 GE 클래스 (에디터/BP에서 GE_Heal 할당) */
+	/** 힐 GE 클래스 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "CN|Config")
 	TSubclassOf<UGameplayEffect> HealGEClass;
 
@@ -118,15 +98,7 @@ private:
 		Cached References
 	--------------------------------------------*/
 
-	/** 현재 보드 */
-	UPROPERTY()
-	TObjectPtr<ACNBoard> CachedBoard;
-
-	/** 턴 매니저 (소유) */
-	UPROPERTY()
-	TObjectPtr<UCNTurnManager> TurnManager;
-
-	/** 퐁 구체 액터 (소유) */
+	/** 퐁 구체 액터 */
 	UPROPERTY()
 	TObjectPtr<ACNPongActor> PongActor;
 
@@ -138,6 +110,6 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<ACNUnit>> ActiveUnits;
 
-	/** GetAllUnits 반환용 캐시 (TObjectPtr → raw ptr 변환) */
+	/** GetAllUnits 반환용 캐시 */
 	mutable TArray<ACNUnit*> CachedRawUnits;
 };
