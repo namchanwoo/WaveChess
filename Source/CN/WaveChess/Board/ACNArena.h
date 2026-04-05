@@ -10,7 +10,6 @@ class UStaticMeshComponent;
 
 /**
  * 보드 환경 -- 벽(4면) + 바닥
- * 벽: PongTrace 채널 Block (퐁 구체 반사용)
  * 에디터에서 각 면의 메시를 자유롭게 설정
  */
 UCLASS()

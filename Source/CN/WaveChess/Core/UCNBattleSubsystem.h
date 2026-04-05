@@ -5,18 +5,21 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "GameplayTagContainer.h"
-#include "UCNWaveChessSubsystem.generated.h"
+#include "UCNBattleSubsystem.generated.h"
 
 class ACNUnit;
-class ACNPongActor;
 class UGameplayEffect;
+struct FCNSoulReward;
+
+/** 매치 시작 시 브로드캐스트 */
+DECLARE_MULTICAST_DELEGATE(FCNOnMatchStarted);
 
 /**
- * Wave Chess 전투 규칙의 통합 API (v3.0)
- * 유닛 스폰/추적/쿼리, 퐁 구체 소유, 유닛 클릭 → 슬링샷 트리거
+ * Wave Chess 전투 규칙의 통합 API
+ * 유닛 스폰/추적/쿼리, 유닛 클릭 → 슬링샷 트리거
  */
 UCLASS()
-class CN_API UCNWaveChessSubsystem : public UWorldSubsystem
+class CN_API UCNBattleSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
@@ -34,35 +37,19 @@ public:
 		Public API - Match Flow
 	--------------------------------------------*/
 
-	/** 매치 시작 — 퐁 구체 이동 개시 */
-	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
+	/** 매치 시작 — OnMatchStarted 브로드캐스트 */
+	UFUNCTION(BlueprintCallable, Category = "CN|Battle")
 	void StartMatch();
 
-	/*--------------------------------------------
-		Public API - Pong
-	--------------------------------------------*/
-
-	/** 퐁 구체 액터 스폰 (매치 시작 전 호출) */
-	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
-	void SpawnPongActor();
-
-	/** 퐁 구체 액터 */
-	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
-	ACNPongActor* GetPongActor() const;
-
-	/*--------------------------------------------
-		Public API - Unit Click (ATB)
-	--------------------------------------------*/
-
-	/** 유닛 클릭 → ActionReady 확인 → 슬링샷 GA 트리거 */
-	void HandleUnitClickForATB(ACNUnit* ClickedUnit);
+	/** 매치 시작 델리게이트 (SpawnPoint 등이 구독) */
+	FCNOnMatchStarted OnMatchStarted;
 
 	/*--------------------------------------------
 		Public API - Unit Management
 	--------------------------------------------*/
 
-	/** 유닛 스폰 + 월드 위치 배치 + GAS 초기화 */
-	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
+	/** 유닛 스폰 + 월드 위치 배치 + GAS 초기화 + 목록 등록 */
+	UFUNCTION(BlueprintCallable, Category = "CN|Battle")
 	ACNUnit* SpawnUnit(TSubclassOf<ACNUnit> UnitClass, FVector WorldPosition, FGameplayTag FactionTag);
 
 	/** 진영별 유닛 조회 */
@@ -71,15 +58,21 @@ public:
 
 	/** 전체 활성 유닛 */
 	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
-	const TArray<ACNUnit*>& GetAllUnits() const;
-
-	/** Dead 태그 유닛 일괄 제거 */
-	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
-	void RemoveDeadUnits();
+	TArray<ACNUnit*> GetAllUnits() const;
 
 	/** 활성 유닛 수 */
 	UFUNCTION(BlueprintCallable, Category = "CN|WaveChess")
 	int32 GetActiveUnitCount() const;
+
+	/*--------------------------------------------
+		Public API - Soul Reward
+	--------------------------------------------*/
+
+	/** 보상 선택 완료 — 보상 적용 + 게임 재개 (ACNHUD에서 호출) */
+	void OnRewardSelectionComplete(ACNUnit* Unit, const FCNSoulReward& SelectedReward);
+
+	/** 보상 선택 진행 중 여부 */
+	FORCEINLINE bool IsRewardSelectionActive() const { return bIsRewardSelectionActive; }
 
 	/*--------------------------------------------
 		Public API - GE References
@@ -95,12 +88,16 @@ public:
 
 private:
 	/*--------------------------------------------
-		Cached References
+		Internal Logic
 	--------------------------------------------*/
 
-	/** 퐁 구체 액터 */
-	UPROPERTY()
-	TObjectPtr<ACNPongActor> PongActor;
+	/** 유닛 사망 델리게이트 수신 — ActiveUnits 제거 + RemoveFromArena + Destroy */
+	UFUNCTION()
+	void OnUnitDied(ACNUnit* DeadUnit);
+
+	/** 소울 보상 준비 수신 — 3장 카드 추출 + 일시정지 + HUD에 전달 */
+	UFUNCTION()
+	void OnSoulRewardReady(ACNUnit* Unit);
 
 	/*--------------------------------------------
 		Runtime State
@@ -110,6 +107,6 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<ACNUnit>> ActiveUnits;
 
-	/** GetAllUnits 반환용 캐시 */
-	mutable TArray<ACNUnit*> CachedRawUnits;
+	/** 보상 선택 진행 중 여부 */
+	bool bIsRewardSelectionActive = false;
 };

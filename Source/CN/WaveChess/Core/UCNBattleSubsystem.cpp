@@ -1,16 +1,13 @@
 // Copyright CN Project. All Rights Reserved.
 
-#include "WaveChess/Core/UCNWaveChessSubsystem.h"
+#include "WaveChess/Core/UCNBattleSubsystem.h"
 
-#include "AbilitySystemComponent.h"
 #include "WaveChess/Unit/ACNUnit.h"
-#include "WaveChess/Unit/CNUnitTypes.h"
-#include "WaveChess/Core/CNGameplayTags.h"
-#include "WaveChess/Wave/ACNPongActor.h"
-#include "WaveChess/Core/UCNWaveChessSettings.h"
+#include "WaveChess/Unit/UCNUnitDefinition.h"
+#include "WaveChess/GAS/UCNSoulRewardPool.h"
 #include "WaveChess/Core/ACNHUD.h"
-#include "WaveChess/UI/UCNUW_WaveChessHUD.h"
-#include "GameFramework/PlayerController.h"
+#include "WaveChess/Core/CNGameplayTags.h"
+#include "Kismet/GameplayStatics.h"
 #include "GLSMacroses.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCNWaveChess, Log, All);
@@ -19,13 +16,13 @@ DEFINE_LOG_CATEGORY_STATIC(LogCNWaveChess, Log, All);
 	Lifecycle
 --------------------------------------------*/
 
-void UCNWaveChessSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+void UCNBattleSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	GLS_LOG(LogCNWaveChess, Display, TEXT("[UCNWaveChessSubsystem] Initialize 완료"));
 }
 
-void UCNWaveChessSubsystem::Deinitialize()
+void UCNBattleSubsystem::Deinitialize()
 {
 	Super::Deinitialize();
 }
@@ -34,91 +31,34 @@ void UCNWaveChessSubsystem::Deinitialize()
 	Match Flow
 --------------------------------------------*/
 
-void UCNWaveChessSubsystem::StartMatch()
+void UCNBattleSubsystem::StartMatch()
 {
-	if (PongActor)
-	{
-		PongActor->StartMoving();
-	}
+	// 1. 유닛 스폰 (SpawnPoint들이 구독 → 자체 스폰 → RegisterUnit)
+	OnMatchStarted.Broadcast();
 
-	GLS_LOG(LogCNWaveChess, Display, TEXT("[UCNWaveChessSubsystem] StartMatch — 퐁 이동 개시"));
+	GLS_LOG(LogCNWaveChess, Display, TEXT("[UCNBattleSubsystem] StartMatch — 유닛 %d개 등록"),
+		ActiveUnits.Num());
 }
 
-/*--------------------------------------------
-	Pong
---------------------------------------------*/
-
-void UCNWaveChessSubsystem::SpawnPongActor()
+void UCNBattleSubsystem::OnUnitDied(ACNUnit* DeadUnit)
 {
-	if (PongActor)
+	if (!DeadUnit)
 	{
 		return;
 	}
 
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
+	GLS_LOG(LogCNWaveChess, Log, TEXT("[UCNBattleSubsystem] 유닛 사망 처리 — %s"), *DeadUnit->GetName());
 
-	const UCNWaveChessSettings* Settings = UCNWaveChessSettings::Get();
-	TSubclassOf<ACNPongActor> PongClass = nullptr;
-
-	if (Settings && !Settings->PongActorClass.IsNull())
-	{
-		PongClass = Settings->PongActorClass.LoadSynchronous();
-	}
-
-	if (!PongClass)
-	{
-		PongClass = ACNPongActor::StaticClass();
-		GLS_LOG(LogCNWaveChess, Warning, TEXT("[UCNWaveChessSubsystem] PongActorClass 미설정 — 기본 ACNPongActor 사용"));
-	}
-
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	PongActor = World->SpawnActor<ACNPongActor>(PongClass, SpawnParams);
-}
-
-ACNPongActor* UCNWaveChessSubsystem::GetPongActor() const
-{
-	return PongActor;
-}
-
-/*--------------------------------------------
-	Unit Click (ATB)
---------------------------------------------*/
-
-void UCNWaveChessSubsystem::HandleUnitClickForATB(ACNUnit* ClickedUnit)
-{
-	if (!ClickedUnit || !ClickedUnit->IsAlly())
-	{
-		return;
-	}
-
-	UAbilitySystemComponent* ASC = ClickedUnit->GetAbilitySystemComponent();
-	if (!ASC || !ASC->HasMatchingGameplayTag(TAG_CN_State_ActionReady))
-	{
-		return;
-	}
-
-	if (ClickedUnit->IsDead() || ClickedUnit->IsSliding())
-	{
-		return;
-	}
-
-	FGameplayEventData Payload;
-	Payload.EventTag = TAG_CN_Event_MoveAction;
-	Payload.Instigator = ClickedUnit;
-	Payload.Target = ClickedUnit;
-	ASC->HandleGameplayEvent(TAG_CN_Event_MoveAction, &Payload);
+	ActiveUnits.Remove(DeadUnit);
+	DeadUnit->RemoveFromArena();
+	DeadUnit->Destroy();
 }
 
 /*--------------------------------------------
 	Unit Management
 --------------------------------------------*/
 
-ACNUnit* UCNWaveChessSubsystem::SpawnUnit(TSubclassOf<ACNUnit> UnitClass, FVector WorldPosition, FGameplayTag FactionTag)
+ACNUnit* UCNBattleSubsystem::SpawnUnit(TSubclassOf<ACNUnit> UnitClass, FVector WorldPosition, FGameplayTag FactionTag)
 {
 	if (!UnitClass)
 	{
@@ -149,16 +89,18 @@ ACNUnit* UCNWaveChessSubsystem::SpawnUnit(TSubclassOf<ACNUnit> UnitClass, FVecto
 	// GAS 초기화
 	NewUnit->InitializeAbilities(FactionTag);
 
-	// 목록 등록
+	// 목록 등록 + 델리게이트 구독
 	ActiveUnits.Add(NewUnit);
+	NewUnit->OnUnitDeath.AddDynamic(this, &UCNBattleSubsystem::OnUnitDied);
+	NewUnit->OnSoulRewardReady.AddDynamic(this, &UCNBattleSubsystem::OnSoulRewardReady);
 
-	GLS_LOG(LogCNWaveChess, Display, TEXT("[UCNWaveChessSubsystem] 유닛 스폰 — %s, 위치 %s, 진영 %s"),
+	GLS_LOG(LogCNWaveChess, Log, TEXT("[UCNBattleSubsystem] 유닛 스폰 — %s, 위치 %s, 진영 %s"),
 		*NewUnit->GetName(), *WorldPosition.ToString(), *FactionTag.ToString());
 
 	return NewUnit;
 }
 
-TArray<ACNUnit*> UCNWaveChessSubsystem::GetUnitsByFaction(FGameplayTag FactionTag) const
+TArray<ACNUnit*> UCNBattleSubsystem::GetUnitsByFaction(FGameplayTag FactionTag) const
 {
 	TArray<ACNUnit*> Result;
 	for (const TObjectPtr<ACNUnit>& Unit : ActiveUnits)
@@ -180,35 +122,21 @@ TArray<ACNUnit*> UCNWaveChessSubsystem::GetUnitsByFaction(FGameplayTag FactionTa
 	return Result;
 }
 
-const TArray<ACNUnit*>& UCNWaveChessSubsystem::GetAllUnits() const
+TArray<ACNUnit*> UCNBattleSubsystem::GetAllUnits() const
 {
-	CachedRawUnits.Reset();
-	CachedRawUnits.Reserve(ActiveUnits.Num());
+	TArray<ACNUnit*> Result;
+	Result.Reserve(ActiveUnits.Num());
 	for (const TObjectPtr<ACNUnit>& Unit : ActiveUnits)
 	{
 		if (Unit)
 		{
-			CachedRawUnits.Add(Unit);
+			Result.Add(Unit);
 		}
 	}
-	return CachedRawUnits;
+	return Result;
 }
 
-void UCNWaveChessSubsystem::RemoveDeadUnits()
-{
-	for (int32 i = ActiveUnits.Num() - 1; i >= 0; --i)
-	{
-		ACNUnit* Unit = ActiveUnits[i];
-		if (Unit && Unit->IsDead())
-		{
-			GLS_LOG(LogCNWaveChess, Display, TEXT("[UCNWaveChessSubsystem] Dead 유닛 제거 — %s"), *Unit->GetName());
-			Unit->RemoveFromArena();
-			ActiveUnits.RemoveAt(i);
-		}
-	}
-}
-
-int32 UCNWaveChessSubsystem::GetActiveUnitCount() const
+int32 UCNBattleSubsystem::GetActiveUnitCount() const
 {
 	int32 Count = 0;
 	for (const TObjectPtr<ACNUnit>& Unit : ActiveUnits)
@@ -219,4 +147,62 @@ int32 UCNWaveChessSubsystem::GetActiveUnitCount() const
 		}
 	}
 	return Count;
+}
+
+/*--------------------------------------------
+	Soul Reward
+--------------------------------------------*/
+
+void UCNBattleSubsystem::OnSoulRewardReady(ACNUnit* Unit)
+{
+	if (!Unit || bIsRewardSelectionActive)
+	{
+		return;
+	}
+
+	// 보상 풀에서 3장 추출
+	const UCNUnitDefinition* UnitDef = Unit->GetUnitDefinition();
+	if (!UnitDef || !UnitDef->SoulRewardPool)
+	{
+		UE_LOG(LogCNWaveChess, Warning, TEXT("[BattleSubsystem] SoulRewardPool 미설정 — %s"), *Unit->GetName());
+		return;
+	}
+
+	TArray<FCNSoulReward> Rewards = UnitDef->SoulRewardPool->PickRewards(3);
+	if (Rewards.Num() == 0)
+	{
+		UE_LOG(LogCNWaveChess, Warning, TEXT("[BattleSubsystem] 보상 풀 비어있음 — %s"), *Unit->GetName());
+		return;
+	}
+
+	bIsRewardSelectionActive = true;
+
+	// 게임 일시정지
+	UGameplayStatics::SetGamePaused(GetWorld(), true);
+
+	// HUD에 카드 선택 UI 표시
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (ACNHUD* HUD = PC ? PC->GetHUD<ACNHUD>() : nullptr)
+	{
+		HUD->ShowCardSelection(Unit, Rewards);
+	}
+	else
+	{
+		UE_LOG(LogCNWaveChess, Error, TEXT("[BattleSubsystem] ACNHUD nullptr — 카드 선택 UI 표시 실패"));
+		UGameplayStatics::SetGamePaused(GetWorld(), false);
+		bIsRewardSelectionActive = false;
+	}
+}
+
+void UCNBattleSubsystem::OnRewardSelectionComplete(ACNUnit* Unit, const FCNSoulReward& SelectedReward)
+{
+	// 보상 적용
+	if (Unit)
+	{
+		Unit->ApplySoulReward(SelectedReward);
+	}
+
+	// 게임 재개
+	bIsRewardSelectionActive = false;
+	UGameplayStatics::SetGamePaused(GetWorld(), false);
 }

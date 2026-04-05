@@ -136,8 +136,9 @@ void ACNCameraPawn::Input_CameraMove(const FInputActionValue& Value)
 
 	// SpringArm의 월드 Yaw 기준으로 이동 방향 계산
 	const FRotator YawRotation(0.0f, SpringArm->GetComponentRotation().Yaw, 0.0f);
-	const FVector Forward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
-	const FVector Right = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+	const FRotationMatrix RotMatrix(YawRotation);
+	const FVector Forward = RotMatrix.GetUnitAxis(EAxis::X);
+	const FVector Right = RotMatrix.GetUnitAxis(EAxis::Y);
 
 	AddMovementInput(Forward, Axis.Y);
 	AddMovementInput(Right, Axis.X);

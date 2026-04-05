@@ -1,249 +1,282 @@
-# Unit 시스템 기술 문서
+# System: Unit
 
-**한줄 요약**: 보드 위 유닛(ACNUnit)의 생성, GAS 초기화, 보드 배치/이동/제거, 방향, 사망 처리를 담당하는 Pawn 기반 시스템
-
-**최종 갱신**: 2026-03-28
-
-**관련 GDD**: 5장 (유닛 시스템)
-
-**소스 경로**: `Source/CN/WaveChess/Unit/`
+> **최종 갱신**: 2026-04-01
+> **소스 경로**: `Source/CN/WaveChess/Unit/`
 
 ---
 
-## 파일 구성
+## 개요
 
-| 파일 | 역할 |
-|------|------|
-| `ACNUnit.h/cpp` | 유닛 Pawn 본체 (ASC 소유, 보드 연동, 사망 처리) |
-| `UCNUnitDefinition.h/cpp` | 유닛 정의 DataAsset (ID, 이름, AbilitySet, 태그) |
-| `UCNUnitAnimInstance.h/cpp` | 유닛 공통 AnimInstance (이동/방향 동기화) |
-| `CNUnitTypes.h` | 유닛 관련 열거형 (ECNFacingDir) |
+아레나 위의 전투 유닛 시스템. ACNUnit(Pawn + ASC 소유), UCNUnitDefinition(데이터 에셋), ACNUnitSpawnPoint(레벨 배치용), UCNUnitAnimInstance(애니메이션) 포함.
 
 ---
 
-## 1. ACNUnit 클래스 상세
+## 1. ACNUnit
 
-### 1.1 상속 구조
+**파일**: `Unit/ACNUnit.h`, `Unit/ACNUnit.cpp`
 
+아레나 유닛 Pawn. `IAbilitySystemInterface` 구현체. ASC를 직접 소유하며, GameplayTag로 진영(Ally/Enemy) 구분한다.
+
+### 상속 구조
 ```
 APawn
-  + IAbilitySystemInterface
-    = ACNUnit
+└── ACNUnit (IAbilitySystemInterface)
 ```
 
-- `APawn` 상속: PlayerController 없이 보드 위 독립 액터로 동작
-- `IAbilitySystemInterface` 구현: `GetAbilitySystemComponent()` 오버라이드로 GAS 연동
-- `PrimaryActorTick.bCanEverTick = false`: Tick 사용 안 함 (이벤트 기반 설계)
-
-### 1.2 컴포넌트 구성
-
-| 컴포넌트 | 타입 | 역할 |
-|----------|------|------|
-| `SceneRoot` | `USceneComponent` | 루트 컴포넌트 |
-| `SkeletalMeshComp` | `USkeletalMeshComponent` | 유닛 비주얼 (SceneRoot에 부착) |
-| `AbilitySystemComp` | `UCNAbilitySystemComponent` | GAS 어빌리티 시스템 (유닛이 직접 소유) |
-
-모든 컴포넌트는 생성자에서 `CreateDefaultSubobject`로 생성된다.
-
-### 1.3 초기화 흐름 (InitializeAbilities)
-
-스폰 후 외부에서 `InitializeAbilities(FactionTag)` 호출. 순서:
-
-1. **중복 호출 방어**: `bAbilitiesInitialized == true`이면 Warning 로그 후 무시
-2. **ASC nullptr 검증**: 실패 시 Error 로그 후 리턴
-3. **ASC 초기화**: `InitAbilityActorInfo(this, this)` -- Owner와 Avatar 모두 자기 자신
-4. **AbilitySet 부여**: `UnitDef->AbilitySet->GiveToAbilitySystem(ASC, GrantedHandles)`
-   - AttributeSet 동적 생성
-   - 초기화 GE 적용 (스탯 초기값)
-   - GA 부여 (스킬/패시브)
-   - `GrantedHandles`에 핸들 저장 (추후 해제용)
-5. **태그 부여**:
-   - `FactionTag` 추가 (TAG_CN_Faction_Ally 또는 TAG_CN_Faction_Enemy)
-   - `UnitDef->UnitTags` 추가 (유닛 고유 태그)
-6. **Dead 태그 이벤트 구독**: `TAG_CN_State_Dead`의 NewOrRemoved 이벤트에 `OnDeadTagChanged` 바인딩
-7. **플래그 설정**: `bAbilitiesInitialized = true`
-
-### 1.4 보드 연동 함수
-
-4개의 보드 연동 함수가 있으며, 각각 용도와 동작이 다르다:
-
-| 함수 | 점유 등록 | 점유 해제 | 위치 갱신 | 방향 설정 | 숨김 처리 | 용도 |
-|------|:---------:|:---------:|:---------:|:---------:|:---------:|------|
-| `PlaceOnBoard` | O | - | O | O | - | 최초 배치 (스폰 직후) |
-| `MoveToCoord` | O (새 셀) | O (이전 셀) | O | - | - | 일반 이동 (GA에서 호출) |
-| `RelocateToCoord` | - | - | O | - | - | 스왑용 (점유 상태는 외부에서 관리) |
-| `RemoveFromBoard` | - | O | - | - | O | 사망/퇴장 시 보드에서 제거 |
-
-**상세 설명**:
-
-- **PlaceOnBoard(Board, Coord, Facing)**: 보드 참조 캐싱 + 좌표/방향 저장 + `Board->SetOccupant` + 월드 위치/회전 설정. 최초 배치 전용.
-- **MoveToCoord(NewCoord)**: 유효성 검증 후 이전 좌표 `ClearOccupant` -> 새 좌표 `SetOccupant` -> 위치 갱신. `bool` 반환 (실패 시 false).
-- **RelocateToCoord(NewCoord)**: 좌표와 월드 위치만 갱신. 점유 등록/해제 없음. 두 유닛의 위치를 교환하는 스왑 시나리오에서 사용 (점유 상태는 호출자가 별도 관리).
-- **RemoveFromBoard()**: `ClearOccupant` 후 `SetActorHiddenInGame(true)` + `SetActorEnableCollision(false)`. 액터 자체는 파괴하지 않음.
-
-### 1.5 방향 시스템
-
-`ECNFacingDir` 열거형을 Yaw 회전값으로 변환하는 `FacingDirToRotation` 내부 함수:
-
-| ECNFacingDir | Yaw (도) | 의미 |
-|:------------:|:--------:|------|
-| `Up` | 180.0 | 보드 위쪽(적 진영) 바라봄 -- 아군 기본 방향 |
-| `Down` | 0.0 | 보드 아래쪽(아군 진영) 바라봄 -- 적군 기본 방향 |
-| `Left` | 90.0 | 보드 왼쪽 바라봄 |
-| `Right` | -90.0 | 보드 오른쪽 바라봄 |
-
-`SetFacingDir(NewDir)`: `FacingDir` 멤버 갱신 + `SetActorRotation` 호출.
-
-GDD 9장 파동 굴절에서 방향이 핵심 역할을 한다:
-- Up/Down 방향 유닛은 가로벽 생성
-- Left/Right 방향 유닛은 세로벽 생성
-
-### 1.6 사망 처리
+### 컴포넌트 계층
 
 ```
-HP 0 이하 (GE에 의해)
-  -> ASC에 TAG_CN_State_Dead 부여
-    -> OnDeadTagChanged 콜백 (NewCount > 0)
-      -> OnUnitDeath 델리게이트 Broadcast(this)
-        -> 외부 시스템이 수신 (턴 매니저, 승패 판정 등)
+CapsuleBody (UCapsuleComponent, 루트)
+├── SceneRoot (USceneComponent) — 비주얼 회전용
+│   ├── SkeletalMeshComp (USkeletalMeshComponent)
+│   └── StatusWidgetComp (UWidgetComponent)
+│       ├── WidgetSpace = Screen
+│       ├── DrawAtDesiredSize = true
+│       └── RelativeLocation = (0, 0, 120)
+└── AbilitySystemComp (UCNAbilitySystemComponent) — 컴포넌트, Attachment 없음
 ```
 
-- `IsDead()`: `AbilitySystemComp->HasMatchingGameplayTag(TAG_CN_State_Dead)` 확인
-- `OnUnitDeath`: `FCNOnUnitDeath` 다이나믹 멀티캐스트 델리게이트 (BlueprintAssignable)
-- `RemoveFromBoard()`는 별도 호출 필요 (사망 처리 자체에 포함되지 않음)
+### CapsuleBody 물리 설정 (생성자)
 
-### 1.7 팩션 쿼리
+| 설정 | 값 | 설명 |
+|------|-----|------|
+| `InitCapsuleSize` | 34.0f, 88.0f | 기본 캡슐 크기 (BP에서 재설정) |
+| `CollisionEnabled` | QueryAndPhysics | 쿼리+물리 모두 활성 |
+| `CollisionObjectType` | ECC_Pawn | Pawn 채널 |
+| `WorldStatic 응답` | Block | 벽 충돌 |
+| `WorldDynamic 응답` | Block | 퐁 구체 충돌 |
+| `Pawn 응답` | Block | 유닛 간 충돌 |
+| `GameTraceChannel1 응답` | Block | PongTrace 충돌 |
+| `SimulatePhysics` | false (초기), true (InitializeAbilities 후) | 초기화 후 상시 활성 |
+| `EnableGravity` | false | 중력 없음 |
+| `bLockZTranslation` | true | Z축 이동 잠금 |
+| `bLockXRotation` | true | X축 회전 잠금 |
+| `bLockYRotation` | true | Y축 회전 잠금 |
+| `bLockZRotation` | true | Z축 회전 잠금 |
+| `bNotifyRigidBodyCollision` | true | 물리 충돌 콜백 활성 |
+| `bUseCCD` | true | 고속 이동 시 관통 방지 |
 
-| 함수 | 확인 태그 | 용도 |
-|------|----------|------|
-| `IsAlly()` | `TAG_CN_Faction_Ally` | 아군 여부 판별 |
-| `IsEnemy()` | `TAG_CN_Faction_Enemy` | 적군 여부 판별 |
+### 초기화 흐름 (InitializeAbilities)
 
-ASC가 nullptr이면 false 반환. 태그 기반이므로 런타임 진영 변경도 가능.
+```
+InitializeAbilities(FactionTag)
+  ├── 1. ApplyPhysicsConfig()            — UnitDef 물리 속성 적용
+  ├── 2. ASC->InitAbilityActorInfo(this, this)
+  ├── 3. AbilitySet->GiveToAbilitySystem — AttributeSet + GE + GA 부여
+  ├── 4. ASC->AddLooseGameplayTag        — 진영 태그 + 유닛 고유 태그
+  ├── 5. RegisterGameplayTagEvent(Dead)   — OnDeadTagChanged 구독
+  ├── 6. RegisterGameplayTagEvent(ActionReady) — OnActionReadyTagChanged 구독
+  ├── 7. CapsuleBody->OnComponentHit.AddDynamic — OnUnitPhysicsHit 바인딩
+  ├── 8. CapsuleBody->SetSimulatePhysics(true)  — 물리 상시 활성화
+  │      CapsuleBody->SetPhysicsLinearVelocity(Zero) — 초기 속도 0
+  └── 9. SetupStatusWidget()             — UCNUW_UnitStatus::InitFromUnit 호출
+```
 
-### 1.8 이동 상태
+### 슬링샷 (LaunchSlingshot)
 
-- `bIsMoving`: MoveUnit AbilityTask에서 이동 시작/종료 시 `SetIsMoving(true/false)` 호출
-- `IsMoving()`: AnimInstance에서 매 프레임 읽어 Idle/Walk 애니메이션 전환에 사용
-- 보드 점유 상태와는 무관한 순수 애니메이션 플래그
+```cpp
+void LaunchSlingshot(FVector Direction, float Power)
+```
 
-### 1.9 런타임 상태 요약
+1. `bIsSliding` 중이면 무시
+2. `bIsSliding = true`
+3. `SetSimulatePhysics(true)` + 속도 초기화
+4. `AddImpulse(Direction * Power, bVelChange=true)` — 질량 무관 속도 직접 적용
+5. `CN.State.Moving` 태그 추가 (ActionGauge 충전 억제)
+6. `CheckSlingshotStop` 타이머 시작 (50ms 주기, 200ms 지연)
 
-| 변수 | 타입 | 설명 |
-|------|------|------|
-| `GridCoord` | `FCNGridCoord` | 현재 보드 좌표 |
-| `FacingDir` | `ECNFacingDir` | 바라보는 방향 (기본값: Up) |
-| `CachedBoard` | `ACNBoard*` | 소속 보드 참조 |
-| `GrantedHandles` | `FCNAbilitySet_GrantedHandles` | AbilitySet 부여 핸들 (해제용) |
-| `bAbilitiesInitialized` | `bool` | GAS 초기화 완료 플래그 |
-| `bIsMoving` | `bool` | 이동 중 여부 |
+### 정지 감지 (CheckSlingshotStop)
+
+- 50ms 주기 타이머로 실행
+- 현재 속도가 `StopSpeedThreshold` 이상이면: 이동 방향으로 SceneRoot 부드러운 회전 (`FMath::RInterpTo`, Rate=15.0)
+- 현재 속도가 `StopSpeedThreshold` 미만이면:
+  1. 속도 0으로 설정 (물리 시뮬레이션은 유지)
+  2. `bIsSliding = false`
+  3. `CN.State.Moving` 태그 제거
+  4. 타이머 정지
+  5. 충돌 쿨다운 맵 클리어
+  6. `OnSlingshotStopped` 델리게이트 브로드캐스트
+
+### 충돌 시스템 (OnUnitPhysicsHit)
+
+- OtherActor가 ACNUnit이고 쌍방 생존 시:
+  1. 충돌 쿨다운 체크 (`CollisionCooldownTime` 기반)
+  2. ATK - DEF (최소 1) 데미지 계산
+  3. `ApplyCollisionDamage` → GE_Damage SetByCaller 적용
+  4. `CN.Event.AttackHit` GameplayEvent 발사
+
+### SetFacingDirection
+
+```cpp
+void SetFacingDirection(const FVector& Direction)
+```
+- SceneRoot(비주얼 루트)의 월드 Yaw를 Direction 방향으로 즉시 설정
+- CapsuleBody(물리 루트)는 회전하지 않음 (bLockZRotation=true)
+
+### 주요 쿼리 함수
+
+| 함수 | 로직 |
+|------|------|
+| `IsDead()` | ASC에 `CN.State.Dead` 태그 존재 여부 |
+| `IsAlly()` | ASC에 `CN.Faction.Ally` 태그 존재 여부 |
+| `IsEnemy()` | ASC에 `CN.Faction.Enemy` 태그 존재 여부 |
+| `IsSliding()` | `bIsSliding` 반환 |
+| `GetCollisionRadius()` | CapsuleBody->GetScaledCapsuleRadius() |
+| `GetAttributeSet()` | ASC->GetSet<UCNUnitAttributeSet>() |
+
+### 사망 처리 (OnDeadTagChanged)
+
+- `CN.State.Dead` 태그 카운트가 0 초과 시 → `OnUnitDeath.Broadcast(this)`
+- 실제 `Destroy`는 `RemoveDeadUnits()`에서 처리
+
+### Pong Hit Tracking
+
+| 함수 | 설명 |
+|------|------|
+| `IncrementPongHitCount()` | `++PongHitCount` + StatusWidget 갱신 |
+| `ResetPongHitCount()` | `PongHitCount = 0` + StatusWidget 갱신 |
+
+### UPROPERTY
+
+| 프로퍼티 | 접근 | 타입 | 설명 |
+|----------|------|------|------|
+| `UnitDef` | EditDefaultsOnly | `TObjectPtr<UCNUnitDefinition>` | 유닛 정의 에셋 (BP에서 할당) |
+| `CapsuleBody` | VisibleAnywhere | `TObjectPtr<UCapsuleComponent>` | 물리 캡슐 (루트) |
+| `SceneRoot` | VisibleAnywhere | `TObjectPtr<USceneComponent>` | 비주얼 루트 |
+| `SkeletalMeshComp` | VisibleAnywhere | `TObjectPtr<USkeletalMeshComponent>` | 스켈레탈 메시 |
+| `StatusWidgetComp` | VisibleAnywhere | `TObjectPtr<UWidgetComponent>` | 상태 위젯 |
+| `AbilitySystemComp` | VisibleAnywhere | `TObjectPtr<UCNAbilitySystemComponent>` | ASC |
+| `bIsSliding` | VisibleAnywhere Debug | `bool` | 슬라이딩 중 여부 |
+| `PongHitCount` | VisibleAnywhere Debug | `int32` | 퐁 히트 카운트 |
+
+### 델리게이트
+
+| 델리게이트 | 시그니처 | 설명 |
+|------------|----------|------|
+| `OnUnitDeath` | `FCNOnUnitDeath(ACNUnit* DeadUnit)` | 유닛 사망 시 |
+| `OnSlingshotStopped` | `FCNOnSlingshotStopped(ACNUnit* Unit)` | 슬링샷 정지 시 |
 
 ---
 
-## 2. UCNUnitDefinition DataAsset
+## 2. UCNUnitDefinition
 
-`UPrimaryDataAsset` 상속. GDD 유닛 테이블의 1행 = 1개 에셋.
+**파일**: `Unit/UCNUnitDefinition.h`, `Unit/UCNUnitDefinition.cpp`
 
-### 프로퍼티
+유닛 정의 데이터 에셋. GDD 유닛 테이블의 1행 = 1 에셋.
 
-| 프로퍼티 | 타입 | 역할 |
-|----------|------|------|
-| `UnitID` | `FName` | 유닛 고유 식별자 (에셋 매니저 키로 사용) |
-| `UnitName` | `FText` | 유닛 표시 이름 (UI용, 지역화 가능) |
-| `AbilitySet` | `UCNAbilitySet*` | GAS 묶음 -- AttributeSet + 초기화 GE + GA 포함 |
-| `UnitTags` | `FGameplayTagContainer` | 유닛 고유 태그 (진영 태그와 별도) |
-
-### PrimaryAssetId 생성 방식
-
+### PrimaryAssetId
 ```cpp
 FPrimaryAssetId("CNUnit", UnitID)
 ```
 
-- AssetType: `"CNUnit"` (고정 문자열)
-- AssetName: `UnitID` 프로퍼티 값
-- 에셋 매니저에서 `"CNUnit"` 타입으로 검색/로드 가능
+### UPROPERTY
 
-### 설계 포인트
+| 프로퍼티 | 타입 | 설명 |
+|----------|------|------|
+| `UnitID` | `FName` | 유닛 고유 ID |
+| `UnitName` | `FText` | 유닛 표시 이름 |
+| `AbilitySet` | `TObjectPtr<UCNAbilitySet>` | GAS 묶음 (스탯 GE + GA + AttributeSet) |
+| `UnitTags` | `FGameplayTagContainer` | 유닛 고유 태그 |
+| `PhysicsConfig` | `FCNUnitPhysicsConfig` | 유닛 물리 속성 |
 
-- 비주얼(메시)은 이 DataAsset에 포함하지 않음 -- ACNUnit BP 서브클래스의 SkeletalMeshComp에서 설정
-- 스탯 초기값은 AbilitySet 내 초기화 GE에서 설정 (DataAsset에 직접 수치 없음)
+### FCNUnitPhysicsConfig (구조체)
 
----
-
-## 3. UCNUnitAnimInstance
-
-`UAnimInstance` 상속. 유닛의 상태를 AnimBP에서 읽을 수 있도록 동기화.
-
-### 동기화 프로퍼티
-
-| 프로퍼티 | 타입 | AnimBP 용도 |
-|----------|------|------------|
-| `bIsMoving` | `bool` | Idle <-> Walk 상태 전환 |
-| `FacingDirection` | `int32` | 방향별 애니메이션 분기 (0=Up, 1=Down, 2=Left, 3=Right) |
-
-### NativeUpdateAnimation 로직
-
-매 프레임 실행:
-
-1. `OwnerUnit` 유효성 확인 (WeakObjectPtr)
-2. 무효한 경우 `TryGetPawnOwner()`로 재취득 시도
-3. 유효하면 동기화:
-   - `bIsMoving = OwnerUnit->IsMoving()`
-   - `FacingDirection = static_cast<int32>(OwnerUnit->GetFacingDir())`
-
-### NativeInitializeAnimation
-
-- `TryGetPawnOwner()`로 소유 Pawn을 `ACNUnit*`으로 캐싱
+| 필드 | 타입 | 기본값 | 범위 | 설명 |
+|------|------|--------|------|------|
+| `Mass` | `float` | 10.0f | 0.1~ | 무게(kg). 1=깃털, 10=보통, 50+=바위 |
+| `LinearDamping` | `float` | 2.0f | 0.0~10.0 | 감속. 0.5=미끄러움, 2=보통, 5=뻑뻑 |
+| `Restitution` | `float` | 0.8f | 0.0~1.0 | 튕김. 0=찰흙, 0.5=반, 1.0=고무공 |
+| `Friction` | `float` | 0.1f | 0.0~1.0 | 표면 끈적임. 0=매끈, 1.0=접착 |
+| `MaxTravelDistance` | `float` | 1000.0f | 100.0~ | 최대 이동거리(cm). 500=근접, 2000+=장거리 |
+| `StopSpeedThreshold` | `float` | 30.0f | 1.0~ | 정지 판정 속도(cm/s) |
+| `CollisionCooldownTime` | `float` | 0.1f | 0.01~ | 충돌 쿨다운(초) |
 
 ---
 
-## 4. CNUnitTypes.h -- ECNFacingDir
+## 3. ACNUnitSpawnPoint
 
-```cpp
-UENUM(BlueprintType)
-enum class ECNFacingDir : uint8
-{
-    Up,     // 상 -> 가로벽 생성 (파동 굴절)
-    Down,   // 하 -> 가로벽 생성
-    Left,   // 좌 -> 세로벽 생성
-    Right,  // 우 -> 세로벽 생성
-};
+**파일**: `Unit/ACNUnitSpawnPoint.h`, `Unit/ACNUnitSpawnPoint.cpp`
+
+레벨에 배치하는 유닛 스폰 위치 마커. 임시 배치 시스템.
+
+### 동작 흐름
+1. `BeginPlay()`: `UCNBattleSubsystem::OnMatchStarted` 구독
+2. `OnMatchStarted()`: `SpawnUnit(UnitClass, GetActorLocation(), FactionTag)` 호출
+3. 스폰 완료 후 `Destroy()` (자기 자신 제거)
+
+### UPROPERTY
+
+| 프로퍼티 | 타입 | 설명 |
+|----------|------|------|
+| `UnitClass` | `TSubclassOf<ACNUnit>` | 스폰할 유닛 클래스 |
+| `FactionTag` | `FGameplayTag` | 진영 (CN.Faction 하위만 선택 가능, meta Categories) |
+
+### 에디터 설정
+- 레벨에 ACNUnitSpawnPoint(또는 BP 서브클래스) 배치
+- UnitClass와 FactionTag 설정
+- `bIsSpatiallyLoaded = false` (에디터 전용 데이터)
+
+---
+
+## 4. CNUnitTypes
+
+**파일**: `Unit/CNUnitTypes.h`
+
+유닛 관련 열거형 정의.
+
+### ECNFacingDir
+
+| 값 | 설명 |
+|----|------|
+| `Up` | 상 → 가로벽 생성 |
+| `Down` | 하 → 가로벽 생성 |
+| `Left` | 좌 → 세로벽 생성 |
+| `Right` | 우 → 세로벽 생성 |
+
+> **참고**: 이전 그리드 기반 파동 시스템의 잔여물. ACNUnit.h에서 include하지만 직접 사용하지는 않음.
+
+---
+
+## 5. UCNUnitAnimInstance
+
+**파일**: `Unit/UCNUnitAnimInstance.h`, `Unit/UCNUnitAnimInstance.cpp`
+
+유닛 공통 AnimInstance. 유닛의 슬라이딩 상태를 AnimBP에서 읽을 수 있도록 동기화한다.
+
+### 동작
+- `NativeInitializeAnimation()`: `TryGetPawnOwner()` → `ACNUnit` 캐시
+- `NativeUpdateAnimation()`: `bIsSliding = OwnerUnit->IsSliding()` 매 프레임 갱신
+
+### Animation Properties (BlueprintReadOnly)
+
+| 프로퍼티 | 타입 | 설명 |
+|----------|------|------|
+| `bIsSliding` | `bool` | 슬라이딩 중 여부 (AnimBP에서 Idle/Walk 전환에 사용) |
+
+### 에디터 설정
+- AnimBP에서 Parent Class를 UCNUnitAnimInstance로 설정
+- State Machine에서 `bIsSliding` 변수로 Idle/Run 전환
+
+---
+
+## 유닛 라이프사이클 요약
+
 ```
-
-| 값 | 정수값 | 파동 굴절 시 생성되는 벽 | 기본 사용 진영 |
-|:--:|:------:|:----------------------:|:-------------:|
-| Up | 0 | 가로벽 | 아군 |
-| Down | 1 | 가로벽 | 적군 |
-| Left | 2 | 세로벽 | - |
-| Right | 3 | 세로벽 | - |
-
----
-
-## 5. GDD 5장과의 매핑
-
-| GDD 항목 | 구현 상태 | 구현 위치 |
-|----------|:---------:|----------|
-| **5.1 유닛 구성** (아군 6 + 적군 6) | 구조 완료, 구체적 유닛 미설계 | `UCNWaveChessSubsystem`에서 스폰 관리 |
-| **5.2 유닛 스탯** (ATK, DEF, HP) | 완료 | `UCNUnitAttributeSet` (별도 파일) + 초기화 GE |
-| **5.3 바라보는 방향** (4방향) | 완료 | `ECNFacingDir` + `ACNUnit::FacingDirToRotation` |
-| **5.4 유닛 메커니즘** (스킬/패시브) | 구조 완료 | `UCNAbilitySet`의 GA로 부여, 구체적 GA 미구현 |
-| **5.5 메커니즘 트리거** | 구조 완료 | GAS 이벤트 태그 (WaveHit, MoveComplete, KillEnemy) |
-| **5.6 유닛 사망** (HP 0 -> 보드 제거) | 완료 | Dead 태그 -> OnDeadTagChanged -> OnUnitDeath 델리게이트 |
-
----
-
-## 6. 블루프린트에서 설정해야 할 항목
-
-ACNUnit BP 서브클래스 생성 시 다음을 설정해야 한다:
-
-| 항목 | 위치 | 설명 |
-|------|------|------|
-| `UnitDef` | ACNUnit > CN\|Config | UCNUnitDefinition DataAsset 할당 |
-| `SkeletalMesh` | SkeletalMeshComp > Mesh | 유닛 외형 메시 할당 |
-| `AnimClass` | SkeletalMeshComp > Animation | UCNUnitAnimInstance 기반 AnimBP 할당 |
-| `AbilitySet` | UCNUnitDefinition > CN\|Config | GA/GE/AttributeSet 묶음 할당 |
-| `UnitID` | UCNUnitDefinition > CN\|Config | 고유 식별자 설정 (PrimaryAssetId에 사용) |
-| `UnitName` | UCNUnitDefinition > CN\|Config | UI 표시 이름 |
-| `UnitTags` | UCNUnitDefinition > CN\|Config | 유닛 고유 태그 (진영 태그는 런타임 부여) |
-
-**주의**: 진영 태그(Faction)는 BP에서 설정하지 않음. `InitializeAbilities(FactionTag)` 호출 시 파라미터로 전달된다.
+1. ACNUnitSpawnPoint 레벨에 배치 (UnitClass + FactionTag 설정)
+2. StartMatch() → OnMatchStarted 브로드캐스트
+3. SpawnPoint::OnMatchStarted() → BattleSubsystem::SpawnUnit()
+4. SpawnUnit():
+   a. SpawnActor<ACNUnit>(UnitClass)
+   b. PlaceAtPosition(WorldPosition)
+   c. InitializeAbilities(FactionTag)
+      - ApplyPhysicsConfig (UnitDef → CapsuleBody)
+      - ASC 초기화 + AbilitySet 부여
+      - 태그 부여 + 이벤트 구독
+      - 물리 상시 활성화
+      - StatusWidget 초기화
+   d. ActiveUnits에 등록
+5. SpawnPoint 자기 자신 Destroy
+6. [게임플레이] 슬링샷 / 퐁 히트 / 전투
+7. HP <= 0 → Dead 태그 부여 → OnUnitDeath 브로드캐스트
+8. RemoveDeadUnits() → RemoveFromArena() + ActiveUnits 제거
+```

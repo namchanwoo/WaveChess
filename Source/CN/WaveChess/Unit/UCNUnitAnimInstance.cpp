@@ -3,7 +3,6 @@
 #include "WaveChess/Unit/UCNUnitAnimInstance.h"
 
 #include "WaveChess/Unit/ACNUnit.h"
-#include "WaveChess/Unit/CNUnitTypes.h"
 
 /*--------------------------------------------
 	UAnimInstance Lifecycle
@@ -29,9 +28,6 @@ void UCNUnitAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		}
 	}
 
-	// 유닛의 이동 플래그와 동기화
-	bIsMoving = OwnerUnit->IsMoving();
-
-	// 방향 동기화
-	FacingDirection = static_cast<int32>(OwnerUnit->GetFacingDir());
+	// 슬라이딩 상태 동기화
+	bIsSliding = OwnerUnit->IsSliding();
 }

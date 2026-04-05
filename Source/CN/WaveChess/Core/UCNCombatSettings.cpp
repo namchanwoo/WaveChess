@@ -1,8 +1,8 @@
 // Copyright CN Project. All Rights Reserved.
 
-#include "WaveChess/Core/UCNWaveChessSettings.h"
+#include "WaveChess/Core/UCNCombatSettings.h"
 
-const UCNWaveChessSettings* UCNWaveChessSettings::Get()
+const UCNCombatSettings* UCNCombatSettings::Get()
 {
-	return GetDefault<UCNWaveChessSettings>();
+	return GetDefault<UCNCombatSettings>();
 }

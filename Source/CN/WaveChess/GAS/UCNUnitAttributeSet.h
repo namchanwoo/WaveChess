@@ -66,6 +66,25 @@ public:
 	ATTRIBUTE_ACCESSORS(UCNUnitAttributeSet, DEF)
 
 	/*--------------------------------------------
+		Attributes - ATB (Action Time Battle)
+	--------------------------------------------*/
+
+	/** 유닛 행동 속도 (ActionGauge 충전 속도 결정) */
+	UPROPERTY(BlueprintReadOnly, Category = "CN|Combat")
+	FGameplayAttributeData Speed;
+	ATTRIBUTE_ACCESSORS(UCNUnitAttributeSet, Speed)
+
+	/** 현재 행동 게이지 (0 ~ MaxActionGauge, Periodic GE로 충전) */
+	UPROPERTY(BlueprintReadOnly, Category = "CN|Combat")
+	FGameplayAttributeData ActionGauge;
+	ATTRIBUTE_ACCESSORS(UCNUnitAttributeSet, ActionGauge)
+
+	/** 최대 행동 게이지 (ActionGauge 클램프 상한, 기본 100) */
+	UPROPERTY(BlueprintReadOnly, Category = "CN|Combat")
+	FGameplayAttributeData MaxActionGauge;
+	ATTRIBUTE_ACCESSORS(UCNUnitAttributeSet, MaxActionGauge)
+
+	/*--------------------------------------------
 		Attributes - Meta (GE 파이프라인)
 	--------------------------------------------*/
 

@@ -10,7 +10,12 @@ public class CN : ModuleRules
 	
 		PublicIncludePaths.AddRange(new string[] { ModuleDirectory });
 
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "DeveloperSettings", "GLS", "GameplayAbilities", "GameplayTags", "GameplayTasks" });
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", 
+			"DeveloperSettings", "GLS", "GameplayAbilities", "GameplayTags", "GameplayTasks",
+			"PhysicsCore"
+		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "UMG" });
 		

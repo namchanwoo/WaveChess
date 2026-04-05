@@ -34,13 +34,9 @@ protected:
 		Animation Properties — AnimBP에서 읽기
 	--------------------------------------------*/
 
-	/** 현재 이동 중 여부 (유닛의 bIsMoving과 동기화) */
+	/** 슬라이딩 중 여부 (슬링샷 발사 후 이동 상태) */
 	UPROPERTY(BlueprintReadOnly, Category = "CN|Animation")
-	bool bIsMoving = false;
-
-	/** 바라보는 방향 (0=Up, 1=Down, 2=Left, 3=Right) */
-	UPROPERTY(BlueprintReadOnly, Category = "CN|Animation")
-	int32 FacingDirection = 0;
+	bool bIsSliding = false;
 
 private:
 	/*--------------------------------------------

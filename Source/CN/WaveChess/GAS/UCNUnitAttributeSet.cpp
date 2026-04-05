@@ -24,6 +24,10 @@ void UCNUnitAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute
 			NewValue = FMath::Clamp(NewValue, 0.0f, CurrentMaxHP);
 		}
 	}
+	else if (Attribute == GetActionGaugeAttribute())
+	{
+		NewValue = FMath::Clamp(NewValue, 0.0f, GetMaxActionGauge());
+	}
 }
 
 void UCNUnitAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
@@ -43,14 +47,15 @@ void UCNUnitAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 
 			if (NewHP <= 0.0f)
 			{
-				// 사망 처리 — Dead 태그만 추가 (Destroy는 큐 처리 완료 후)
+				// 사망 처리 — Death GA 트리거 (Dead 태그는 GA 내부에서 부여)
 				UAbilitySystemComponent* ASC = GetOwningAbilitySystemComponent();
 				if (ASC && !ASC->HasMatchingGameplayTag(TAG_CN_State_Dead))
 				{
-					ASC->AddLooseGameplayTag(TAG_CN_State_Dead);
-
-					GLS_LOG(LogCNAttribute, Display, TEXT("[%s] 사망 — HP 0 도달, Dead 태그 부여"),
-						*GetOwningActor()->GetName());
+					FGameplayEventData Payload;
+					Payload.EventTag = TAG_CN_Event_Death;
+					Payload.Instigator = GetOwningActor();
+					Payload.Target = GetOwningActor();
+					ASC->HandleGameplayEvent(TAG_CN_Event_Death, &Payload);
 				}
 			}
 		}
@@ -65,6 +70,19 @@ void UCNUnitAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 		{
 			const float NewHP = FMath::Clamp(GetHP() + HealValue, 0.0f, GetMaxHP());
 			SetHP(NewHP);
+		}
+	}
+	// ActionGauge 만충 → ActionReady 태그 부여 (MaxActionGauge 미초기화 시 무시)
+	else if (Data.EvaluatedData.Attribute == GetActionGaugeAttribute())
+	{
+		const float CurrentMax = GetMaxActionGauge();
+		if (CurrentMax > 0.0f && GetActionGauge() >= CurrentMax)
+		{
+			UAbilitySystemComponent* ASC = GetOwningAbilitySystemComponent();
+			if (ASC && !ASC->HasMatchingGameplayTag(TAG_CN_State_ActionReady))
+			{
+				ASC->AddLooseGameplayTag(TAG_CN_State_ActionReady);
+			}
 		}
 	}
 }

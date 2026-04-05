@@ -2,7 +2,9 @@
 
 #include "WaveChess/Unit/UCNUnitDefinition.h"
 
+const FPrimaryAssetType UCNUnitDefinition::CNUnitAssetType = TEXT("CNUnit");
+
 FPrimaryAssetId UCNUnitDefinition::GetPrimaryAssetId() const
 {
-	return FPrimaryAssetId("CNUnit", UnitID);
+	return FPrimaryAssetId(CNUnitAssetType, UnitID);
 }

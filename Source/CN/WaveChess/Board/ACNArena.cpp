@@ -11,14 +11,15 @@ ACNArena::ACNArena()
 	USceneComponent* SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	RootComponent = SceneRoot;
 
-	// 벽 생성 — PongTrace 채널만 Block
+	// 벽 생성
 	auto CreateWall = [&](const TCHAR* Name) -> UStaticMeshComponent*
 	{
 		UStaticMeshComponent* Wall = CreateDefaultSubobject<UStaticMeshComponent>(Name);
 		Wall->SetupAttachment(RootComponent);
 		Wall->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		Wall->SetCollisionResponseToAllChannels(ECR_Ignore);
-		Wall->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
+		Wall->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+		Wall->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 		return Wall;
 	};
 
